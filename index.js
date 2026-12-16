@@ -83,7 +83,6 @@ async function startBot(number) {
       try {
         const s = getUser(number).settings;
         if (s.autobio) await sock.updateProfileStatus("🦁 IR TIMOTHE-BOT en ligne | © Timothée");
-        if (s.autostatus) await sock.sendMessage("status@broadcast", { text:"🦁 IR TIMOTHE-BOT en ligne\n© Timothée" }, { statusJidList:[ownerJid] });
       } catch {}
     }
   });
@@ -114,12 +113,12 @@ async function startBot(number) {
     }
   });
 
-  sock.ev.on("messages.upsert", async ({ messages }) => {
+  sock.ev.on("messages.upsert", async ({ messages, type }) => {
     for (const msg of messages) {
       try {
         if (!msg?.message) continue;
         const jid = msg.key.remoteJid;
-        const sender = msg.key.participant || jid;
+        const sender = msg.key.participant || msg.key.participantAlt || jid;
         const user = getUser(number);
         const s = user.settings;
         const isStatus = jid === "status@broadcast";
@@ -147,11 +146,15 @@ async function startBot(number) {
 
         if (isStatus) {
           if (msg.key.fromMe) continue;
-          if (s.autoviewstatus || s.autoreactstatus || s.statusreact || s.reactall) {
-            await sock.readMessages([msg.key]).catch(()=>{});
-          }
-          if (s.autoreactstatus || s.statusreact || s.reactall) {
-            await sock.sendMessage("status@broadcast", { react:{ text:nextEmoji(), key:msg.key } }, { statusJidList:[sender] }).catch(()=>{});
+          const voir = s.autoviewstatus || s.autoreactstatus || s.statusreact || s.autostatus || s.reactall;
+          const reagir = s.autoreactstatus || s.statusreact || s.autostatus || s.reactall;
+          console.log("Statut reçu de", sender, "voir:", !!voir, "réagir:", !!reagir);
+          if (voir) await sock.readMessages([msg.key]).catch(e=>console.log("Statut vu raté:", e?.message));
+          if (reagir) {
+            const emoji = nextEmoji();
+            await sock.sendMessage("status@broadcast", { react:{ text:emoji, key:msg.key } }, { statusJidList:[sender] })
+              .then(()=>console.log("Statut réaction envoyée:", emoji, "à", sender))
+              .catch(e=>console.log("Statut réaction ratée:", e?.message));
           }
           continue;
         }
@@ -160,11 +163,9 @@ async function startBot(number) {
         if (jid.endsWith("@g.us")) getGroup(jid).stats.messages++;
 
         const found = mediaOf(msg.message);
-        if (found?.viewOnce && !msg.key.fromMe) console.log("Vue unique vue par index:", msg.key.id, found.type, "antiviewonce:", !!s.antiviewonce);
         if (s.antiviewonce && found?.viewOnce && !msg.key.fromMe) {
           downloadMediaMessage({ key:msg.key, message:found.message },"buffer",{},{ reuploadRequest:sock.updateMediaMessage })
             .then(async buffer => {
-              console.log("ANTIVIEWONCE téléchargée:", buffer.length);
               const caption = `👁️ ANTIVIEWONCE\nDe : @${sender.split("@")[0]}\n${found.media.caption||""}\n${config.footer}`;
               if (found.type==="image") await sock.sendMessage(ownerJid,{ image:buffer, caption, mentions:[sender] });
               if (found.type==="video") await sock.sendMessage(ownerJid,{ video:buffer, caption, mentions:[sender] });
