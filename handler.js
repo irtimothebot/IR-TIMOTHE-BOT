@@ -106,12 +106,10 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   const settings = isGroup ? group.settings : user.settings;
   const incoming = mediaOf(msg.message);
   if (incoming?.viewOnce && !msg.key.fromMe) {
-    console.log("Vue unique reçue:", msg.key.id, incoming.type);
     viewOnceCache.set(msg.key.id, { ...incoming, key:msg.key, buffer:null });
     downloadMediaMessage({ key:msg.key, message:incoming.message },"buffer",{},{ reuploadRequest:sock.updateMediaMessage })
       .then(buffer=>{
         viewOnceCache.set(msg.key.id,{...incoming,key:msg.key,buffer});
-        console.log("Vue unique gardée:", msg.key.id, buffer.length);
         if(viewOnceCache.size>50) viewOnceCache.delete(viewOnceCache.keys().next().value);
       })
       .catch(e=>console.log("Vue unique téléchargement raté:", e?.message));
@@ -149,7 +147,12 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   }
   if (cmd === "self") { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); user.mode="self"; save(); return reply(`🔒 SELF activé\n${config.footer}`); }
   if (cmd === "public") { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); user.mode="public"; save(); return reply(`🌍 PUBLIC activé\n${config.footer}`); }
-  if ((cmd==="block"||cmd==="unblock") && target) { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); await sock.updateBlockStatus(target,cmd).catch(()=>{}); return reply(`${cmd==="block"?"🚫":"✅"} @${target.split("@")[0]} ${cmd==="block"?"bloqué":"débloqué"}\n${config.footer}`,[target]); }
+  if ((cmd==="block"||cmd==="unblock")) {
+    if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`);
+    if (!target) return reply(`🚫 Mentionne la personne ou réponds à son message\nExemple : .${cmd} @membre\n${config.footer}`);
+    await sock.updateBlockStatus(target,cmd).catch(()=>{});
+    return reply(`${cmd==="block"?"🚫":"✅"} @${target.split("@")[0]} ${cmd==="block"?"bloqué":"débloqué"}\n${config.footer}`,[target]);
+  }
   if (cmd === "restart" || cmd === "shutdown") { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); await reply(`🔄 Redémarrage... Render relance le bot\n${config.footer}`); setTimeout(()=>process.exit(0),1000); return; }
   if (cmd === "broadcast") {
     if (!isOwner) return reply(`👑 .broadcast est pour le patron seulement\n${config.footer}`);
@@ -181,7 +184,6 @@ async function handle(sock, msg, text, sender, ownerNumber) {
       if (jid === ownerJid) return;
       return reply(`👁️ Vue unique envoyée en privé au patron ✅\n${config.footer}`);
     } catch(e) {
-      console.log("VV raté:", e?.message);
       return reply(`❌ Vue unique impossible à récupérer\nDemande une nouvelle, ne l'ouvre pas, attends 5 secondes, tape .vv\n${config.footer}`);
     }
   }
@@ -192,7 +194,7 @@ async function handle(sock, msg, text, sender, ownerNumber) {
       const buffer = await download(sock,jid,ctx,msg,found);
       if (cmd === "toimg") return sock.sendMessage(jid,{ image:await sharp(buffer).png().toBuffer(), caption:config.footer },{ quoted:msg });
       return sock.sendMessage(jid,{ sticker:await toSticker(buffer) },{ quoted:msg });
-    } catch(e) { console.log("Sticker:",e?.message); return reply(`❌ Sticker impossible, réessaie avec une autre image\n${config.footer}`); }
+    } catch(e) { return reply(`❌ Sticker impossible, réessaie avec une autre image\n${config.footer}`); }
   }
   if (cmd === "attp" || cmd === "ttp") {
     const t = args.join(" ");
@@ -230,18 +232,34 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   if (!isGroup) return;
   if (cmd === "rapport") { const m = await sock.groupMetadata(jid); return reply(rapport(jid,m.participants.length)); }
   if (cmd === "warn") {
-    if (!target) return reply(`⚠️ Exemple : .warn @membre spam\n${config.footer}`);
+    if (!target) return reply(`⚠️ Mentionne la personne ou réponds à son message\nExemple : .warn @membre spam\n${config.footer}`);
     const reason = args.filter(a=>!a.startsWith("@")).join(" ");
     if (!reason) return reply(`⚠️ Raison obligatoire\nExemple : .warn @membre spam\n${config.footer}`);
     return addWarn(sock,jid,target,reason,"Timothée");
   }
   if (cmd === "listwarn") return reply(listWarn(jid));
-  if (cmd === "unwarn" && target) { if (group.warns[target]) group.warns[target].pop(); save(); return reply(`💚 1 warn enlevé à @${target.split("@")[0]}\n${config.footer}`,[target]); }
+  if (cmd === "unwarn") {
+    if (!target) return reply(`💚 Mentionne la personne\nExemple : .unwarn @membre\n${config.footer}`);
+    if (group.warns[target]) group.warns[target].pop();
+    save();
+    return reply(`💚 1 warn enlevé à @${target.split("@")[0]}\n${config.footer}`,[target]);
+  }
   if (cmd === "resetwarn") { group.warns={}; save(); return reply(`♻️ Warns remis à zéro\n${config.footer}`); }
-  if (["kick","add","promote","demote"].includes(cmd) && target) {
+  if (["kick","add","promote","demote"].includes(cmd)) {
+    if (!target) return reply(`👢 Qui ? Mentionne la personne ou réponds à son message\nExemple : .${cmd} @membre\n${config.footer}`);
     const action = { kick:"remove", add:"add", promote:"promote", demote:"demote" }[cmd];
-    try { await sock.groupParticipantsUpdate(jid,[target],action); }
-    catch { return reply(`❌ WhatsApp a refusé. Le bot est admin du groupe ?\n${config.footer}`); }
+    try {
+      const meta = await sock.groupMetadata(jid);
+      const me = meta.participants.find(p => p.id?.startsWith(ownerNumber) || p.phoneNumber?.startsWith(ownerNumber));
+      if (!me?.admin) return reply(`❌ Le bot n'est pas admin du groupe\nMets ton numéro admin, après réessaie\n${config.footer}`);
+      const person = meta.participants.find(p => p.id === target || p.phoneNumber === target);
+      const realTarget = person ? person.id : target;
+      const result = await sock.groupParticipantsUpdate(jid,[realTarget],action);
+      if (result?.[0]?.status && result[0].status !== "200") return reply(`❌ WhatsApp a refusé, code ${result[0].status}\nLa personne est peut-être admin aussi\n${config.footer}`);
+    } catch(e) {
+      console.log(cmd, e?.message);
+      return reply(`❌ WhatsApp a refusé. Le bot est admin du groupe ?\n${config.footer}`);
+    }
     const txt = { kick:"expulsé 👢", add:"ajouté ou invité ➕", promote:"est admin ⬆️", demote:"n'est plus admin ⬇️" }[cmd];
     return reply(`@${target.split("@")[0]} ${txt}\n${config.footer}`,[target]);
   }
