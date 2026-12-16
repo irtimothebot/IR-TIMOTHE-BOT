@@ -1,0 +1,24 @@
+{
+  "name": "ir-timothe-bot",
+  "version": "1.0.0",
+  "description": "🦁 IR TIMOTHE-BOT - Le Bot Ultime sur WhatsApp © Timothée",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "author": "Timothée",
+  "license": "MIT",
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.18",
+    "express": "^4.19.2",
+    "pino": "^9.5.0",
+    "qrcode": "^1.5.4",
+    "axios": "^1.7.9",
+    "fs-extra": "^11.2.0",
+    "moment-timezone": "^0.5.46",
+    "fluent-ffmpeg": "^2.1.3",
+    "jimp": "^1.6.0",
+    "node-webpmux": "^3.2.0"
+  }
+}
