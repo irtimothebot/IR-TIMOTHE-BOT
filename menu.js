@@ -5,7 +5,7 @@ function menu() {
 ┃ 🤖 Le Bot Ultime sur WhatsApp
 ┃ 👑 Owner : Timothée
 ┃ ⚡ Préfixe : .
-┃ 📋 Commandes : 72
+┃ 📋 Commandes : 74
 ╰━━━━━━━━━━━━━━━━━━━━╯
 
 ╭─〔 📌 GÉNÉRAL 〕
@@ -34,7 +34,9 @@ function menu() {
 │ 💥 .statusreact on/off ➜ réagir aux statuts
 │ 📝 .autobio on/off ➜ changer la bio auto
 │ 🗑️ .antidelete on/off ➜ récupérer les messages supprimés
-│ 👁️ .antiviewonce on/off ➜ récupérer les vues uniques
+│ 👁️ .antiviewonce on/off ➜ récupérer les vues uniques auto
+│ 👁️ .vv ➜ ouvrir une vue unique en normal, répondre au message
+│ 👁️ .viewonce ➜ même chose que .vv
 │ ✏️ .antiedit on/off ➜ voir les messages modifiés
 ╰───────────────
 
