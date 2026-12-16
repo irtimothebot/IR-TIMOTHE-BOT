@@ -5,7 +5,7 @@ const express = require("express");
 const path = require("path");
 const fs = require("fs-extra");
 const pino = require("pino");
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require("@whiskeysockets/baileys");
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = require("@whiskeysockets/baileys");
 const config = require("./config");
 const { getUser, getGroup } = require("./database");
 const { handle } = require("./handler");
@@ -32,7 +32,7 @@ async function startBot(number) {
     printQRInTerminal: false,
     syncFullHistory: false,
     markOnlineOnConnect: false,
-    browser: ["IR TIMOTHE-BOT", "Chrome", "1.0.0"],
+    browser: Browsers.ubuntu("Chrome"),
     getMessage: async () => ({ conversation: "" })
   });
   sessions[number] = sock;
@@ -40,7 +40,7 @@ async function startBot(number) {
   sock.ev.on("connection.update", (u) => {
     if (u.connection === "close") {
       delete sessions[number];
-      if (u.lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) {
+      if (u.lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut && sock.authState.creds.registered) {
         setTimeout(() => startBot(number).catch(() => {}), 3000);
       }
     }
@@ -80,12 +80,14 @@ app.post("/pair", async (req, res) => {
   const number = String(req.body.number || "").replace(/\D/g, "");
   if (number.length < 8) return res.json({ error: "Numéro invalide, tape ton indicatif + numéro" });
   try {
+    if (sessions[number]?.authState?.creds?.registered) return res.json({ message: "Déjà connecté 🦁 IR TIMOTHE-BOT" });
+    if (sessions[number]) { try { sessions[number].end(); } catch {} delete sessions[number]; }
+    await fs.remove(path.join(__dirname, "sessions", number));
     const sock = await startBot(number);
-    if (sock.authState.creds.registered) return res.json({ message: "Déjà connecté 🦁 IR TIMOTHE-BOT" });
-    await new Promise(r => setTimeout(r, 2000));
+    await new Promise(r => setTimeout(r, 3000));
     const code = await sock.requestPairingCode(number);
     res.json({ code });
-  } catch (e) { res.json({ error: "Erreur, réessaie dans 1 minute" }); }
+  } catch (e) { console.log(e); res.json({ error: "Erreur, réessaie dans 1 minute" }); }
 });
 
 app.get("/", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
