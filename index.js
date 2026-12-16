@@ -20,16 +20,28 @@ const msgCache = new Map();
 let emojiIndex = 0;
 const startTime = Date.now();
 function nextEmoji() { return config.emojis[emojiIndex++ % config.emojis.length]; }
+function isViewOnce(m) {
+  if (!m) return false;
+  if (m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension) return true;
+  const inner = m.ephemeralMessage?.message || m.deviceSentMessage?.message;
+  return inner ? isViewOnce(inner) : false;
+}
+function unwrap(m) {
+  if (!m) return null;
+  const inner = m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.viewOnceMessageV2Extension?.message || m.ephemeralMessage?.message || m.deviceSentMessage?.message;
+  return inner ? unwrap(inner) : m;
+}
 function textOf(m) {
-  const u = m?.viewOnceMessage?.message || m?.viewOnceMessageV2?.message || m?.ephemeralMessage?.message || m;
+  const u = unwrap(m);
   return u?.conversation || u?.extendedTextMessage?.text || u?.imageMessage?.caption || u?.videoMessage?.caption || "";
 }
 function mediaOf(m) {
-  const u = m?.viewOnceMessage?.message || m?.viewOnceMessageV2?.message || m?.viewOnceMessageV2Extension?.message || m?.ephemeralMessage?.message || m;
+  const u = unwrap(m);
   if (!u) return null;
-  if (u.imageMessage) return { type:"image", media:u.imageMessage, message:u };
-  if (u.videoMessage) return { type:"video", media:u.videoMessage, message:u };
-  if (u.audioMessage) return { type:"audio", media:u.audioMessage, message:u };
+  const vo = isViewOnce(m);
+  if (u.imageMessage) return { type:"image", media:u.imageMessage, message:u, viewOnce:vo || !!u.imageMessage.viewOnce };
+  if (u.videoMessage) return { type:"video", media:u.videoMessage, message:u, viewOnce:vo || !!u.videoMessage.viewOnce };
+  if (u.audioMessage) return { type:"audio", media:u.audioMessage, message:u, viewOnce:vo || !!u.audioMessage.viewOnce };
   return null;
 }
 
@@ -148,14 +160,16 @@ async function startBot(number) {
         if (jid.endsWith("@g.us")) getGroup(jid).stats.messages++;
 
         const found = mediaOf(msg.message);
-        if (s.antiviewonce && found?.media.viewOnce && !msg.key.fromMe) {
+        if (found?.viewOnce && !msg.key.fromMe) console.log("Vue unique vue par index:", msg.key.id, found.type, "antiviewonce:", !!s.antiviewonce);
+        if (s.antiviewonce && found?.viewOnce && !msg.key.fromMe) {
           downloadMediaMessage({ key:msg.key, message:found.message },"buffer",{},{ reuploadRequest:sock.updateMediaMessage })
             .then(async buffer => {
+              console.log("ANTIVIEWONCE téléchargée:", buffer.length);
               const caption = `👁️ ANTIVIEWONCE\nDe : @${sender.split("@")[0]}\n${found.media.caption||""}\n${config.footer}`;
               if (found.type==="image") await sock.sendMessage(ownerJid,{ image:buffer, caption, mentions:[sender] });
               if (found.type==="video") await sock.sendMessage(ownerJid,{ video:buffer, caption, mentions:[sender] });
               if (found.type==="audio") await sock.sendMessage(ownerJid,{ audio:buffer, mimetype:found.media.mimetype||"audio/mp4", ptt:!!found.media.ptt });
-            }).catch(()=>{});
+            }).catch(e=>console.log("ANTIVIEWONCE ratée:", e?.message));
         }
 
         if (!msg.key.fromMe) {
@@ -168,8 +182,8 @@ async function startBot(number) {
           if (react) await sock.sendMessage(jid,{ react:{ text:nextEmoji(), key:msg.key } }).catch(()=>{});
         }
         const blocked = await checkProtections(sock,msg,text,sender,false).catch(()=>false);
-        if (blocked) continue;
-        if (user.mode === "self" && !msg.key.fromMe) continue;
+        if (blocked && !found?.viewOnce) continue;
+        if (user.mode === "self" && !msg.key.fromMe && !found?.viewOnce) continue;
         await handle(sock,msg,text,sender,number).catch(e=>console.log("Handler:",e?.message||e));
       } catch (e) { console.log("Erreur message ignoree:", e?.message || e); }
     }
