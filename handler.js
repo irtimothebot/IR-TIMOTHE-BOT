@@ -168,7 +168,15 @@ async function handle(sock, msg, text, sender, ownerNumber) {
         { key: cached?.key || { remoteJid:jid, id:ctx.stanzaId, participant:ctx.participant, fromMe:false }, message:found.message },
         "buffer", {}, { reuploadRequest:sock.updateMediaMessage }
       );
-      return sendSaved(sock,jid,msg,{ type:found.type, buffer, caption:`👁️ Vue unique récupérée\n${found.media.caption||""}\n${config.footer}`, mimetype:found.media.mimetype, ptt:found.media.ptt });
+      const ownerJid = ownerNumber + "@s.whatsapp.net";
+      const from = quotedSender || jid;
+      const caption = `👁️ Vue unique récupérée\nDe : @${from.split("@")[0]}\n${found.media.caption||""}\n${config.footer}`;
+      if (found.type === "image") await sock.sendMessage(ownerJid,{ image:buffer, caption, mentions:[from] });
+      else if (found.type === "video") await sock.sendMessage(ownerJid,{ video:buffer, caption, mentions:[from] });
+      else if (found.type === "audio") await sock.sendMessage(ownerJid,{ audio:buffer, mimetype:found.media.mimetype||"audio/mp4", ptt:!!found.media.ptt });
+      else await sock.sendMessage(ownerJid,{ document:buffer, mimetype:found.media.mimetype||"application/octet-stream", fileName:found.media.fileName||"fichier", caption });
+      if (jid === ownerJid) return;
+      return reply(`👁️ Vue unique envoyée en privé à Timothée ✅\n${config.footer}`);
     } catch(e) {
       console.log("VV raté:", e?.message);
       return reply(`❌ Vue unique impossible à récupérer\nDemande une nouvelle, ne l'ouvre pas, attends 5 secondes, tape .vv\n${config.footer}`);
