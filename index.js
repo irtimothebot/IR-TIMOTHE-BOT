@@ -1,3 +1,6 @@
+process.on('unhandledRejection', e => console.log('Erreur ignoree:', e?.message || e));
+process.on('uncaughtException', e => console.log('Erreur ignoree:', e?.message || e));
+
 const express = require("express");
 const path = require("path");
 const fs = require("fs-extra");
@@ -22,37 +25,53 @@ async function startBot(number) {
   fs.ensureDirSync(folder);
   const { state, saveCreds } = await useMultiFileAuthState(folder);
   const { version } = await fetchLatestBaileysVersion();
-  const sock = makeWASocket({ version, auth: state, logger: pino({ level: "silent" }), printQRInTerminal: false });
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger: pino({ level: "silent" }),
+    printQRInTerminal: false,
+    syncFullHistory: false,
+    markOnlineOnConnect: false,
+    browser: ["IR TIMOTHE-BOT", "Chrome", "1.0.0"],
+    getMessage: async () => ({ conversation: "" })
+  });
   sessions[number] = sock;
   sock.ev.on("creds.update", saveCreds);
   sock.ev.on("connection.update", (u) => {
     if (u.connection === "close") {
       delete sessions[number];
-      if (u.lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) startBot(number);
+      if (u.lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut) {
+        setTimeout(() => startBot(number).catch(() => {}), 3000);
+      }
     }
     if (u.connection === "open") console.log("🦁 IR TIMOTHE-BOT connecté :", number);
   });
   sock.ev.on("group-participants.update", (u) => onParticipants(sock, u).catch(() => {}));
   sock.ev.on("messages.upsert", async ({ messages }) => {
-    const msg = messages[0];
-    if (!msg.message || msg.key.remoteJid === "status@broadcast" && !getUser(number).settings.autoviewstatus) return;
-    const jid = msg.key.remoteJid;
-    const sender = msg.key.participant || jid;
-    const text = msg.message.conversation || msg.message.extendedTextMessage?.text || msg.message.imageMessage?.caption || "";
-    const user = getUser(number);
-    const s = user.settings;
-    if (jid.endsWith("@g.us")) getGroup(jid).stats.messages++;
-    if (s.autoread) await sock.readMessages([msg.key]).catch(() => {});
-    if (s.autotyping) await sock.sendPresenceUpdate("composing", jid).catch(() => {});
-    if (s.autorecording) await sock.sendPresenceUpdate("recording", jid).catch(() => {});
-    const isMedia = !!(msg.message.imageMessage || msg.message.videoMessage || msg.message.audioMessage);
-    const isPrivate = !jid.endsWith("@g.us");
-    const react = s.reactall || s.autoreact || (s.autoreactpv && isPrivate) || (s.reactmedia && isMedia) || (s.reactmediapv && isMedia && isPrivate);
-    if (react && !msg.key.fromMe) await sock.sendMessage(jid, { react: { text: nextEmoji(), key: msg.key } }).catch(() => {});
-    const blocked = await checkProtections(sock, msg, text, sender, false).catch(() => false);
-    if (blocked) return;
-    if (user.mode === "self" && !msg.key.fromMe) return;
-    await handle(sock, msg, text, sender, number).catch(() => {});
+    try {
+      const msg = messages[0];
+      if (!msg?.message) return;
+      if (msg.key.remoteJid === "status@broadcast" && !getUser(number).settings.autoviewstatus) return;
+      const jid = msg.key.remoteJid;
+      const sender = msg.key.participant || jid;
+      const text = msg.message.conversation || msg.message.extendedTextMessage?.text || msg.message.imageMessage?.caption || "";
+      const user = getUser(number);
+      const s = user.settings;
+      if (jid.endsWith("@g.us")) getGroup(jid).stats.messages++;
+      if (s.autoread) await sock.readMessages([msg.key]).catch(() => {});
+      if (s.autotyping) await sock.sendPresenceUpdate("composing", jid).catch(() => {});
+      if (s.autorecording) await sock.sendPresenceUpdate("recording", jid).catch(() => {});
+      const isMedia = !!(msg.message.imageMessage || msg.message.videoMessage || msg.message.audioMessage);
+      const isPrivate = !jid.endsWith("@g.us");
+      const react = s.reactall || s.autoreact || (s.autoreactpv && isPrivate) || (s.reactmedia && isMedia) || (s.reactmediapv && isMedia && isPrivate);
+      if (react && !msg.key.fromMe) await sock.sendMessage(jid, { react: { text: nextEmoji(), key: msg.key } }).catch(() => {});
+      const blocked = await checkProtections(sock, msg, text, sender, false).catch(() => false);
+      if (blocked) return;
+      if (user.mode === "self" && !msg.key.fromMe) return;
+      await handle(sock, msg, text, sender, number).catch(() => {});
+    } catch (e) {
+      console.log("Erreur message ignoree:", e?.message || e);
+    }
   });
   return sock;
 }
