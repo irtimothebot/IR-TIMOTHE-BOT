@@ -129,7 +129,10 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   const isOwner = msg.key.fromMe || sender?.startsWith(ownerNumber);
 
   if (cmd === "help") return reply(helpText(args[0]));
-  if (INFO[cmd]) return reply(toggle(settings, cmd, arg));
+  if (INFO[cmd]) {
+    if (!isOwner) return reply(`👑 Seul le patron de ce bot peut activer ou désactiver\n${config.footer}`);
+    return reply(toggle(settings, cmd, arg));
+  }
   if (cmd === "menu" || cmd === "allmenu") return reply(menu());
   if (cmd === "ping") return reply(`╭━━━〔 🏓 PING 〕━━━╮\n┃ ⚡ Vitesse : ${Math.max(0,Date.now()-(msg.messageTimestamp*1000))} ms\n┃ 🦁 IR TIMOTHE-BOT en ligne\n╰━━━━━━━━━━━━━━╯\n${config.footer}`);
   if (cmd === "runtime") return reply(`⏱️ En ligne depuis : ${runtime()}\n${config.footer}`);
@@ -144,12 +147,12 @@ async function handle(sock, msg, text, sender, ownerNumber) {
     const lines = keys.map(k=>`┃ ${k} : ${settings[k]?"ACTIVÉ ✅":"DÉSACTIVÉ ❌"}`).join("\n");
     return reply(`╭━━━〔 ${cmd==="settings"?"⚙️ SETTINGS":"🛡️ PROTECTIONS"} 〕━━━╮\n${lines}\n╰━━━━━━━━━━━━━━╯\n${config.footer}`);
   }
-  if (cmd === "self") { user.mode="self"; save(); return reply(`🔒 SELF activé\n${config.footer}`); }
-  if (cmd === "public") { user.mode="public"; save(); return reply(`🌍 PUBLIC activé\n${config.footer}`); }
-  if ((cmd==="block"||cmd==="unblock") && target) { await sock.updateBlockStatus(target,cmd).catch(()=>{}); return reply(`${cmd==="block"?"🚫":"✅"} @${target.split("@")[0]} ${cmd==="block"?"bloqué":"débloqué"}\n${config.footer}`,[target]); }
-  if (cmd === "restart" || cmd === "shutdown") { await reply(`🔄 Redémarrage... Render relance le bot\n${config.footer}`); setTimeout(()=>process.exit(0),1000); return; }
+  if (cmd === "self") { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); user.mode="self"; save(); return reply(`🔒 SELF activé\n${config.footer}`); }
+  if (cmd === "public") { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); user.mode="public"; save(); return reply(`🌍 PUBLIC activé\n${config.footer}`); }
+  if ((cmd==="block"||cmd==="unblock") && target) { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); await sock.updateBlockStatus(target,cmd).catch(()=>{}); return reply(`${cmd==="block"?"🚫":"✅"} @${target.split("@")[0]} ${cmd==="block"?"bloqué":"débloqué"}\n${config.footer}`,[target]); }
+  if (cmd === "restart" || cmd === "shutdown") { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); await reply(`🔄 Redémarrage... Render relance le bot\n${config.footer}`); setTimeout(()=>process.exit(0),1000); return; }
   if (cmd === "broadcast") {
-    if (!isOwner) return reply(`👑 .broadcast est pour Timothée seulement\n${config.footer}`);
+    if (!isOwner) return reply(`👑 .broadcast est pour le patron seulement\n${config.footer}`);
     const message = args.join(" ");
     if (!message) return reply(`📢 Écris : .broadcast ton message\n${config.footer}`);
     const groups = await sock.groupFetchAllParticipating().catch(()=>({}));
@@ -176,7 +179,7 @@ async function handle(sock, msg, text, sender, ownerNumber) {
       else if (found.type === "audio") await sock.sendMessage(ownerJid,{ audio:buffer, mimetype:found.media.mimetype||"audio/mp4", ptt:!!found.media.ptt });
       else await sock.sendMessage(ownerJid,{ document:buffer, mimetype:found.media.mimetype||"application/octet-stream", fileName:found.media.fileName||"fichier", caption });
       if (jid === ownerJid) return;
-      return reply(`👁️ Vue unique envoyée en privé à Timothée ✅\n${config.footer}`);
+      return reply(`👁️ Vue unique envoyée en privé au patron ✅\n${config.footer}`);
     } catch(e) {
       console.log("VV raté:", e?.message);
       return reply(`❌ Vue unique impossible à récupérer\nDemande une nouvelle, ne l'ouvre pas, attends 5 secondes, tape .vv\n${config.footer}`);
