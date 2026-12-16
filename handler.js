@@ -23,7 +23,7 @@ const HELP = {
   kick:"retirer un membre\nExemple : .kick @membre", add:"ajouter un membre\nExemple : .add 2438xxxxxxxx",
   promote:"mettre admin\nExemple : .promote @membre", demote:"retirer admin\nExemple : .demote @membre",
   tagall:"mentionner tout le monde\nExemple : .tagall", hidetag:"mentionner en secret\nExemple : .hidetag bonjour",
-  delete:"supprimer message du bot\nRéponds : .delete", close:"fermer le groupe\nExemple : .close",
+  delete:"supprimer un message\nRéponds au message : .delete", close:"fermer le groupe\nExemple : .close",
   open:"ouvrir le groupe\nExemple : .open", linkgroup:"lien du groupe\nExemple : .linkgroup",
   invite:"lien d'invitation\nExemple : .invite", setname:"changer nom\nExemple : .setname Mon Groupe",
   setdesc:"changer description\nExemple : .setdesc Bienvenue", setppgroup:"photo du groupe\nRéponds à une image : .setppgroup",
@@ -147,7 +147,7 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   }
   if (cmd === "self") { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); user.mode="self"; save(); return reply(`🔒 SELF activé\n${config.footer}`); }
   if (cmd === "public") { if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`); user.mode="public"; save(); return reply(`🌍 PUBLIC activé\n${config.footer}`); }
-  if ((cmd==="block"||cmd==="unblock")) {
+  if (cmd === "block" || cmd === "unblock") {
     if (!isOwner) return reply(`👑 Patron seulement\n${config.footer}`);
     if (!target) return reply(`🚫 Mentionne la personne ou réponds à son message\nExemple : .${cmd} @membre\n${config.footer}`);
     await sock.updateBlockStatus(target,cmd).catch(()=>{});
@@ -226,8 +226,16 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   }
   if (cmd === "getsave") return sendSaved(sock,jid,msg,savedMessages.get(ownerNumber));
   if (cmd === "delete") {
-    if (!ctx?.stanzaId) return reply(`🗑️ Réponds au message du bot avec .delete\n${config.footer}`);
-    return sock.sendMessage(jid,{ delete:{ remoteJid:jid, id:ctx.stanzaId, participant:quotedSender, fromMe:true } });
+    if (!ctx?.stanzaId) return reply(`🗑️ Réponds au message avec .delete\n${config.footer}`);
+    const auteur = quotedSender || sender;
+    const cestMoi = auteur?.startsWith(ownerNumber);
+    try {
+      await sock.sendMessage(jid,{ delete:{ remoteJid:jid, id:ctx.stanzaId, participant:auteur, fromMe:!!cestMoi } });
+    } catch(e) {
+      console.log("delete:", e?.message);
+      return reply(`❌ Suppression refusée\nLe bot doit être admin du groupe pour supprimer les messages des autres\n${config.footer}`);
+    }
+    return;
   }
   if (!isGroup) return;
   if (cmd === "rapport") { const m = await sock.groupMetadata(jid); return reply(rapport(jid,m.participants.length)); }
