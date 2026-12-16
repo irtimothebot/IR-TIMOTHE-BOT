@@ -45,14 +45,25 @@ function helpText(name) {
   return `╭━━━〔 ❓ HELP .${cmd.toUpperCase()} 〕━━━╮\n┃ .${cmd} ➜ ${HELP[cmd].replace(/\n/g, "\n┃ ")}\n╰━━━━━━━━━━━━━━╯\n${config.footer}`;
 }
 function runtime() { const s = Math.floor((Date.now()-startTime)/1000); return `${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m ${s%60}s`; }
-function unwrap(m) { if (!m) return null; return m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.viewOnceMessageV2Extension?.message || m.ephemeralMessage?.message || m; }
+function isViewOnce(m) {
+  if (!m) return false;
+  if (m.viewOnceMessage || m.viewOnceMessageV2 || m.viewOnceMessageV2Extension) return true;
+  const inner = m.ephemeralMessage?.message || m.deviceSentMessage?.message;
+  return inner ? isViewOnce(inner) : false;
+}
+function unwrap(m) {
+  if (!m) return null;
+  const inner = m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.viewOnceMessageV2Extension?.message || m.ephemeralMessage?.message || m.deviceSentMessage?.message;
+  return inner ? unwrap(inner) : m;
+}
 function mediaOf(m) {
   const u = unwrap(m); if (!u) return null;
-  if (u.imageMessage) return { type:"image", media:u.imageMessage, message:u };
-  if (u.videoMessage) return { type:"video", media:u.videoMessage, message:u };
-  if (u.audioMessage) return { type:"audio", media:u.audioMessage, message:u };
-  if (u.stickerMessage) return { type:"sticker", media:u.stickerMessage, message:u };
-  if (u.documentMessage) return { type:"document", media:u.documentMessage, message:u };
+  const vo = isViewOnce(m);
+  if (u.imageMessage) return { type:"image", media:u.imageMessage, message:u, viewOnce:vo || !!u.imageMessage.viewOnce };
+  if (u.videoMessage) return { type:"video", media:u.videoMessage, message:u, viewOnce:vo || !!u.videoMessage.viewOnce };
+  if (u.audioMessage) return { type:"audio", media:u.audioMessage, message:u, viewOnce:vo || !!u.audioMessage.viewOnce };
+  if (u.stickerMessage) return { type:"sticker", media:u.stickerMessage, message:u, viewOnce:false };
+  if (u.documentMessage) return { type:"document", media:u.documentMessage, message:u, viewOnce:false };
   return null;
 }
 async function download(sock, jid, ctx, msg, found) {
@@ -94,12 +105,18 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   const group = isGroup ? getGroup(jid) : null;
   const settings = isGroup ? group.settings : user.settings;
   const incoming = mediaOf(msg.message);
-  if (incoming?.media.viewOnce && !msg.key.fromMe) {
+  if (incoming?.viewOnce && !msg.key.fromMe) {
+    console.log("Vue unique reçue:", msg.key.id, incoming.type);
+    viewOnceCache.set(msg.key.id, { ...incoming, key:msg.key, buffer:null });
     downloadMediaMessage({ key:msg.key, message:incoming.message },"buffer",{},{ reuploadRequest:sock.updateMediaMessage })
-      .then(buffer=>{ viewOnceCache.set(msg.key.id,{...incoming,buffer}); if(viewOnceCache.size>50) viewOnceCache.delete(viewOnceCache.keys().next().value); })
-      .catch(()=>{});
+      .then(buffer=>{
+        viewOnceCache.set(msg.key.id,{...incoming,key:msg.key,buffer});
+        console.log("Vue unique gardée:", msg.key.id, buffer.length);
+        if(viewOnceCache.size>50) viewOnceCache.delete(viewOnceCache.keys().next().value);
+      })
+      .catch(e=>console.log("Vue unique téléchargement raté:", e?.message));
   }
-  if (!text.startsWith(config.prefix)) return;
+  if (!text || !text.startsWith(config.prefix)) return;
   const args = text.slice(1).trim().split(/\s+/).filter(Boolean);
   const cmd = (args.shift() || "").toLowerCase();
   const arg = (args[0] || "").toLowerCase();
@@ -147,9 +164,15 @@ async function handle(sock, msg, text, sender, ownerNumber) {
     const found = cached || mediaOf(ctx.quotedMessage);
     if (!found) return reply(`👁️ Ce message n'est pas une vue unique\n${config.footer}`);
     try {
-      const buffer = cached?.buffer || await download(sock,jid,ctx,msg,found);
+      const buffer = cached?.buffer || await downloadMediaMessage(
+        { key: cached?.key || { remoteJid:jid, id:ctx.stanzaId, participant:ctx.participant, fromMe:false }, message:found.message },
+        "buffer", {}, { reuploadRequest:sock.updateMediaMessage }
+      );
       return sendSaved(sock,jid,msg,{ type:found.type, buffer, caption:`👁️ Vue unique récupérée\n${found.media.caption||""}\n${config.footer}`, mimetype:found.media.mimetype, ptt:found.media.ptt });
-    } catch { return reply(`❌ Vue unique arrivée avant le démarrage du bot\nDemande une nouvelle, ne l'ouvre pas, tape .vv\n${config.footer}`); }
+    } catch(e) {
+      console.log("VV raté:", e?.message);
+      return reply(`❌ Vue unique impossible à récupérer\nDemande une nouvelle, ne l'ouvre pas, attends 5 secondes, tape .vv\n${config.footer}`);
+    }
   }
   if (cmd === "sticker" || cmd === "s" || cmd === "toimg") {
     const found = mediaOf(ctx?.quotedMessage) || mediaOf(msg.message);
