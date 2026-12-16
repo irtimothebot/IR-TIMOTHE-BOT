@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🦁 IR TIMOTHE-BOT</title>
+<style>
+body{font-family:Arial;background:#0b141a;color:#fff;text-align:center;padding:30px 15px}
+.box{max-width:420px;margin:auto;background:#111b21;border:2px solid #25d366;border-radius:20px;padding:25px}
+h1{color:#25d366}
+input{width:90%;padding:15px;font-size:18px;border-radius:12px;border:none;text-align:center}
+button{width:95%;padding:15px;font-size:18px;background:#25d366;color:#000;border:none;border-radius:12px;margin-top:15px;font-weight:bold;cursor:pointer}
+#country{font-size:20px;margin:12px}
+#code{font-size:32px;letter-spacing:4px;color:#25d366;margin:15px;font-weight:bold}
+</style>
+</head>
+<body>
+<div class="box">
+<h1>🦁 IR TIMOTHE-BOT 👑</h1>
+<p>🤖 Le Bot Ultime sur WhatsApp<br>🌍 Marche dans tous les pays<br>👑 Owner : Timothée</p>
+<p>📱 Ton numéro avec indicatif, sans + et sans 0 :</p>
+<input id="number" placeholder="243xxxxxxxxx" inputmode="numeric">
+<div id="country">🌍 Tape ton indicatif</div>
+<button onclick="pair()">Recevoir le code</button>
+<div id="code"></div>
+<p id="msg"></p>
+<p>🦁 IR TIMOTHE-BOT © Timothée 👑</p>
+</div>
+<script>
+const countries={"243":"🇨🇩 RD Congo","242":"🇨🇬 Congo","33":"🇫🇷 France","32":"🇧🇪 Belgique","41":"🇨🇭 Suisse","1":"🇺🇸 USA / Canada","44":"🇬🇧 Royaume-Uni","237":"🇨🇲 Cameroun","225":"🇨🇮 Côte d'Ivoire","221":"🇸🇳 Sénégal","223":"🇲🇱 Mali","226":"🇧🇫 Burkina Faso","228":"🇹🇬 Togo","229":"🇧🇯 Bénin","241":"🇬🇦 Gabon","244":"🇦🇴 Angola","250":"🇷🇼 Rwanda","257":"🇧🇮 Burundi","256":"🇺🇬 Ouganda","254":"🇰🇪 Kenya","255":"🇹🇿 Tanzanie","260":"🇿🇲 Zambie","27":"🇿🇦 Afrique du Sud","212":"🇲🇦 Maroc","213":"🇩🇿 Algérie","216":"🇹🇳 Tunisie","234":"🇳🇬 Nigeria","233":"🇬🇭 Ghana","49":"🇩🇪 Allemagne","34":"🇪🇸 Espagne","39":"🇮🇹 Italie","351":"🇵🇹 Portugal","31":"🇳🇱 Pays-Bas","55":"🇧🇷 Brésil","91":"🇮🇳 Inde","86":"🇨🇳 Chine","81":"🇯🇵 Japon","7":"🇷🇺 Russie","90":"🇹🇷 Turquie","971":"🇦🇪 Émirats","966":"🇸🇦 Arabie Saoudite","20":"🇪🇬 Égypte","251":"🇪🇹 Éthiopie","258":"🇲🇿 Mozambique","261":"🇲🇬 Madagascar","509":"🇭🇹 Haïti","53":"🇨🇺 Cuba","52":"🇲🇽 Mexique"};
+const input=document.getElementById("number");
+input.addEventListener("input",()=>{
+  const v=input.value.replace(/\D/g,"");
+  let found="🌍 Pays non reconnu, continue de taper";
+  for(let len=3;len>=1;len--){
+    const code=v.slice(0,len);
+    if(countries[code]){found=countries[code]+" (+"+code+")";break;}
+  }
+  document.getElementById("country").textContent=v?found:"🌍 Tape ton indicatif";
+});
+async function pair(){
+  const number=input.value.replace(/\D/g,"");
+  document.getElementById("msg").textContent="⏳ Génération du code...";
+  const r=await fetch("/pair",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({number})});
+  const d=await r.json();
+  if(d.code){
+    document.getElementById("code").textContent=d.code;
+    document.getElementById("msg").innerHTML="Ouvre WhatsApp, Paramètres, Appareils connectés, Connecter un appareil, Connecter avec le numéro, tape ce code.";
+  }else{
+    document.getElementById("msg").textContent=d.error||d.message||"Erreur, réessaie";
+  }
+}
+</script>
+</body>
+</html>
