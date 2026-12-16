@@ -4,11 +4,21 @@ const { getUser, getGroup, save } = require("./database");
 const { INFO, toggle } = require("./toggles");
 const { addWarn, listWarn } = require("./warn");
 const { rapport } = require("./welcome");
+const { downloadMediaMessage } = require("@whiskeysockets/baileys");
 const startTime = Date.now();
 
 function runtime() {
   const s = Math.floor((Date.now() - startTime) / 1000);
   return `${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m ${s%60}s`;
+}
+
+function unwrap(m) {
+  if (!m) return null;
+  return m.viewOnceMessage?.message
+    || m.viewOnceMessageV2?.message
+    || m.viewOnceMessageV2Extension?.message
+    || m.ephemeralMessage?.message
+    || m;
 }
 
 async function handle(sock, msg, text, sender, ownerNumber) {
@@ -22,8 +32,9 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   const cmd = (args.shift() || "").toLowerCase();
   const arg = (args[0] || "").toLowerCase();
   const reply = (t, mentions) => sock.sendMessage(jid, { text: t, mentions }, { quoted: msg });
-  const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
-  const quotedSender = msg.message?.extendedTextMessage?.contextInfo?.participant;
+  const ctx = msg.message?.extendedTextMessage?.contextInfo;
+  const mentioned = ctx?.mentionedJid?.[0];
+  const quotedSender = ctx?.participant;
   const target = mentioned || quotedSender;
 
   if (INFO[cmd]) return reply(toggle(settings, cmd, arg));
@@ -44,6 +55,28 @@ async function handle(sock, msg, text, sender, ownerNumber) {
   }
   if (cmd === "self") { user.mode = "self"; save(); return reply(`╭━━━〔 🔒 SELF 〕━━━╮\n┃ Toi seul utilises le bot\n╰━━━━━━━━━━━━━━╯\n${config.footer}`); }
   if (cmd === "public") { user.mode = "public"; save(); return reply(`╭━━━〔 🌍 PUBLIC 〕━━━╮\n┃ Tout le monde utilise le bot\n╰━━━━━━━━━━━━━━╯\n${config.footer}`); }
+
+  if (cmd === "vv" || cmd === "viewonce" || cmd === "viewonace") {
+    const quoted = unwrap(ctx?.quotedMessage);
+    if (!quoted) return reply(`👁️ Réponds à une photo ou vidéo vue unique avec .vv\n${config.footer}`);
+    const media = quoted.imageMessage || quoted.videoMessage || quoted.audioMessage;
+    if (!media) return reply(`👁️ Ce message n'est pas une vue unique\nRéponds à la photo/vidéo vue unique avec .vv\n${config.footer}`);
+    try {
+      const fake = {
+        key: { remoteJid: jid, id: ctx.stanzaId, participant: quotedSender, fromMe: false },
+        message: quoted
+      };
+      const buffer = await downloadMediaMessage(fake, "buffer", {}, { reuploadRequest: sock.updateMediaMessage });
+      const caption = `👁️ Vue unique récupérée\n${media.caption || ""}\n${config.footer}`;
+      if (quoted.imageMessage) return sock.sendMessage(jid, { image: buffer, caption }, { quoted: msg });
+      if (quoted.videoMessage) return sock.sendMessage(jid, { video: buffer, caption }, { quoted: msg });
+      return sock.sendMessage(jid, { audio: buffer, mimetype: media.mimetype || "audio/mp4", ptt: !!media.ptt }, { quoted: msg });
+    } catch (e) {
+      console.log("Erreur vv:", e?.message || e);
+      return reply(`❌ Impossible de récupérer cette vue unique\nElle est peut-être déjà ouverte ou trop vieille\n${config.footer}`);
+    }
+  }
+
   if (!isGroup) return;
   if (cmd === "rapport") { const m = await sock.groupMetadata(jid); return reply(rapport(jid, m.participants.length)); }
   if (cmd === "warn") {
